@@ -66,9 +66,13 @@ component_plist="$work/components.plist"
 pkgbuild --analyze --root "$payload" "$component_plist"
 count=0
 while /usr/libexec/PlistBuddy -c "Print :$count:RootRelativeBundlePath" "$component_plist" >/dev/null 2>&1; do
-    # 固定标准安装目录，升级时替换已有插件包。
-    /usr/libexec/PlistBuddy -c "Set :$count:BundleIsRelocatable false" "$component_plist"
-    /usr/libexec/PlistBuddy -c "Set :$count:BundleOverwriteAction upgrade" "$component_plist"
+    # pkgbuild 可能省略默认字段。明确指定安装目录行为和替换方式。
+    if ! /usr/libexec/PlistBuddy -c "Set :$count:BundleIsRelocatable false" "$component_plist" 2>/dev/null; then
+        /usr/libexec/PlistBuddy -c "Add :$count:BundleIsRelocatable bool false" "$component_plist"
+    fi
+    if ! /usr/libexec/PlistBuddy -c "Set :$count:BundleOverwriteAction upgrade" "$component_plist" 2>/dev/null; then
+        /usr/libexec/PlistBuddy -c "Add :$count:BundleOverwriteAction string upgrade" "$component_plist"
+    fi
     count=$((count + 1))
 done
 if [[ $count -ne 2 ]]; then
