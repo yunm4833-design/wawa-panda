@@ -1,0 +1,106 @@
+name: Build plug-ins
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows x64 VST3 and installer
+    runs-on: windows-2025
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Configure
+        run: cmake -S . -B build/windows -G "Visual Studio 17 2022" -A x64
+
+      - name: Build Release
+        run: cmake --build build/windows --config Release --target WawaPanda_VST3 --parallel 2
+
+      - name: Install pinned Inno Setup compiler
+        shell: pwsh
+        run: |
+          $download = Join-Path $env:RUNNER_TEMP 'innosetup-7.1.1-x64.exe'
+          $target = Join-Path $env:RUNNER_TEMP 'wawa-iscc'
+          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' -OutFile $download
+          if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0') {
+            throw 'Inno Setup archive checksum mismatch.'
+          }
+          $process = Start-Process -FilePath $download -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$target`"" -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            throw "Inno Setup compiler installation failed: $($process.ExitCode)"
+          }
+
+      - name: Package VST3 and installer
+        shell: pwsh
+        run: |
+          ./Packaging/windows/build.ps1 -Bundle 'build/windows/WawaPanda_artefacts/Release/VST3/WAWA PANDA.vst3' `
+            -OutDir out -Iscc (Join-Path $env:RUNNER_TEMP 'wawa-iscc/ISCC.exe')
+
+      - name: Verify installer payload and uninstaller
+        shell: pwsh
+        run: |
+          $source = (Resolve-Path -LiteralPath 'build/windows/WawaPanda_artefacts/Release/VST3/WAWA PANDA.vst3').Path
+          $destination = Join-Path $env:CommonProgramFiles 'VST3/WAWA PANDA.vst3'
+          $setup = (Get-ChildItem out -Filter '*-Setup.exe' -File).FullName
+          if (Test-Path -LiteralPath $destination) { throw 'A plugin is already installed on the runner.' }
+          $arguments = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          $process = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installer exited with $($process.ExitCode)." }
+          foreach ($file in (Get-ChildItem -LiteralPath $source -File -Recurse)) {
+            $relative = [System.IO.Path]::GetRelativePath($source, $file.FullName)
+            $installed = Join-Path $destination $relative
+            if ((Get-FileHash -LiteralPath $installed).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {
+              throw "Incorrect installed file: $relative"
+            }
+          }
+          $uninstallDir = Join-Path $env:ProgramData 'WAWA PANDA/Uninstall'
+          $uninstaller = (Get-ChildItem -LiteralPath $uninstallDir -Filter 'unins*.exe' -File).FullName
+          $process = Start-Process -FilePath $uninstaller -ArgumentList $arguments -Wait -PassThru
+          if ($process.ExitCode -ne 0 -or (Test-Path -LiteralPath $destination)) {
+            throw "Uninstall did not remove the VST3 bundle: $($process.ExitCode)"
+          }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: WAWA-PANDA-Windows-x64
+          path: out/*
+          if-no-files-found: error
+
+  macos:
+    name: macOS Universal VST3 and AUv2
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Configure
+        run: cmake -S . -B build/macos -G Xcode '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64'
+
+      - name: Build Release
+        run: cmake --build build/macos --config Release --target WawaPanda_VST3 WawaPanda_AU --parallel 2
+
+      - name: Verify architecture, sign test bundles and package
+        shell: bash
+        run: |
+          bash Packaging/macos/package.sh build/macos/WawaPanda_artefacts/Release out
+          pkgutil --payload-files out/*-Test.pkg > "$RUNNER_TEMP/wawa-payload-files.txt"
+          grep -F 'Library/Audio/Plug-Ins/VST3/WAWA PANDA.vst3/Contents/Frameworks/libonnxruntime.dylib' "$RUNNER_TEMP/wawa-payload-files.txt"
+          grep -F 'Library/Audio/Plug-Ins/Components/WAWA PANDA.component/Contents/Frameworks/libonnxruntime.dylib' "$RUNNER_TEMP/wawa-payload-files.txt"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: WAWA-PANDA-macOS-Universal
+          path: out/*
+          if-no-files-found: error
