@@ -6,7 +6,7 @@ if(CMAKE_HOST_APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 endif()
 
-project(WawaPanda VERSION 0.6.0 LANGUAGES C CXX)
+project(WawaPanda VERSION 0.7.0 LANGUAGES C CXX)
 
 include(FetchContent)
 

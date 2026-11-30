@@ -38,6 +38,15 @@ juce::Font PanelLookAndFeel::numberFont(float height) const
     return juce::Font(juce::FontOptions(numbers).withHeight(height));
 }
 
+void PanelLookAndFeel::setPedalDisplayPosition(juce::Slider& slider, std::optional<float> position)
+{
+    if (position == pedalDisplayPosition)
+        return;
+
+    pedalDisplayPosition = position;
+    slider.repaint();
+}
+
 void PanelLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
                                        float position, float start, float end, juce::Slider& slider)
 {
@@ -82,7 +91,10 @@ void PanelLookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wid
 
     const auto track = slider.getLocalBounds().toFloat().withSizeKeepingCentre(
         static_cast<float>(slider.getWidth()), 5.0f);
-    const auto thumb = juce::jlimit(track.getX() + 6.0f, track.getRight() - 6.0f, position);
+    const auto displayedPosition = pedalDisplayPosition
+        ? slider.getPositionOfValue(juce::jmap(static_cast<double>(*pedalDisplayPosition), slider.getMinimum(), slider.getMaximum()))
+        : position;
+    const auto thumb = juce::jlimit(track.getX() + 6.0f, track.getRight() - 6.0f, displayedPosition);
     g.setColour(juce::Colour(0xffbaaa8e));
     g.fillRoundedRectangle(track, 2.5f);
     g.setColour(PanelColour::red);

@@ -404,9 +404,11 @@ private:
         const auto tracking = camera.status == CameraTracker::Status::tracking && cameraPosition.has_value();
         const auto manual = static_cast<float>(manualSlider.getValue() / 100.0);
 
-        // 播放时显示 DSP 的实际频率。停播时根据当前输入预览频率。
+        // 音频处理时显示实际扫频，未处理音频时预览当前输入。
         const auto hasAudio = now - lastAudioUpdate < 150.0;
         const auto position = hasAudio ? visual.position : cameraPosition.value_or(manual);
+        // 摄像头模式只改变滑杆绘制位置，保存的手动值和宿主自动化仍由附件控制。
+        look.setPedalDisplayPosition(manualSlider, cameraRequested ? std::optional<float>{ position } : std::nullopt);
         const auto hz = hasAudio ? visual.frequencyHz : WahFilter::centreFrequency(
             sweepParameter->load(std::memory_order_relaxed), position);
         const auto formatted = hz >= 1000.0 ? juce::String(hz * 0.001, 2) + " kHz"

@@ -2,6 +2,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <optional>
+
 namespace PanelColour
 {
 inline const juce::Colour paper { 0xfff5efe0 };
@@ -18,6 +20,7 @@ public:
 
     juce::Font textFont(float height) const;
     juce::Font numberFont(float height) const;
+    void setPedalDisplayPosition(juce::Slider&, std::optional<float> position);
 
     void drawRotarySlider(juce::Graphics&, int x, int y, int width, int height,
                           float position, float startAngle, float endAngle, juce::Slider&) override;
@@ -29,6 +32,7 @@ public:
     void drawButtonText(juce::Graphics&, juce::TextButton&, bool, bool) override;
 
 private:
+    std::optional<float> pedalDisplayPosition;
     juce::Typeface::Ptr sans;
     juce::Typeface::Ptr numbers;
     juce::Image largeDial, smallDial, manualOn, manualOff, cameraOn, cameraOff, calibration;

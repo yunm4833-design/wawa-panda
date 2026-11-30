@@ -1,4 +1,4 @@
-# WAWA PANDA 0.6.0 安装与发布
+# WAWA PANDA 0.7.0 安装与发布
 
 ## 通过 GitHub Actions 构建
 
@@ -20,7 +20,7 @@
 cmake -S . -B build/windows -G "Visual Studio 17 2022" -A x64
 cmake --build build/windows --config Release --target WawaPanda_VST3 --parallel 2
 ./Packaging/windows/build.ps1 -Bundle 'build/windows/WawaPanda_artefacts/Release/VST3/WAWA PANDA.vst3' -OutDir out
-Get-FileHash -Algorithm SHA256 'out/WAWA-PANDA-0.6.0-Windows-x64-Setup.exe'
+Get-FileHash -Algorithm SHA256 'out/WAWA-PANDA-0.7.0-Windows-x64-Setup.exe'
 ```
 
 如果 Inno Setup 装在自定义目录，追加 `-Iscc 'C:\路径\ISCC.exe'`。在 Windows 10 或 11 x64 上比较哈希与 `out/SHA256SUMS-Windows.txt`，关闭 DAW 后运行安装程序。安装需要管理员权限，VST3 进入 `%CommonProgramFiles%\VST3\WAWA PANDA.vst3`，可从 Windows「已安装的应用」卸载。也可使用 ZIP，把整个 `.vst3` 文件夹复制到该目录。
@@ -72,7 +72,7 @@ export MACOS_APP_SIGN_IDENTITY='Developer ID Application: 你的名称 (TEAMID)'
 export MACOS_INSTALLER_SIGN_IDENTITY='Developer ID Installer: 你的名称 (TEAMID)'
 export MACOS_NOTARY_PROFILE='WawaPandaRelease'
 bash Packaging/macos/package.sh build/macos/WawaPanda_artefacts/Release out/signed --notarize
-pkg='out/signed/WAWA-PANDA-0.6.0-macOS-Universal.pkg'
+pkg='out/signed/WAWA-PANDA-0.7.0-macOS-Universal.pkg'
 pkgutil --check-signature "$pkg"
 xcrun stapler validate "$pkg"
 spctl --assess --type install --verbose=2 "$pkg"
