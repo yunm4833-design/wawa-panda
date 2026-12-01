@@ -1,5 +1,8 @@
 #include "PluginEditor.h"
 
+#if JUCE_MAC
+ #include "CameraBridge.h"
+#endif
 #include "CameraTracker.h"
 #include "PandaPortrait.h"
 #include "PanelLookAndFeel.h"
@@ -82,11 +85,13 @@ CameraText cameraText(CameraTracker::Status status, bool requested)
         case Status::searching: return { "未检测到人脸", "手动模式 · 请面向摄像头" };
         case Status::tracking: return { "正在识别", "" };
         case Status::denied: return { "摄像头未授权", "请在系统设置中授权" };
-        case Status::hostPermissionMissing: return { "宿主权限不足", "使用手动模式继续操作" };
+        case Status::hostPermissionMissing: return { "宿主权限不足", "请使用 Camera App" };
         case Status::unsupported: return { "摄像头不可用", "当前系统仅提供手动模式" };
         case Status::unavailable: return { "摄像头不可用", "请检查设备或系统权限" };
         case Status::disconnected: return { "摄像头已断开", "手动模式 · 点击摄像头重试" };
         case Status::modelError: return { "识别未启动", "请检查插件推理组件" };
+        case Status::bridgeAwaiting: return { "摄像头待启用", "请在 Camera App 中启用" };
+        case Status::bridgeUnavailable: return { "摄像头未连接", "请使用 Camera App" };
     }
     return { "", "" };
 }
@@ -188,6 +193,9 @@ class WawaPandaAudioProcessorEditor::Panel final : public juce::Component, priva
 public:
     Panel(WawaPandaAudioProcessor& owner, WawaPandaAudioProcessorEditor& editor)
         : processor(owner), tracker(owner.getCameraControl())
+       #if JUCE_MAC
+        , cameraBridge(owner.getCameraControl())
+       #endif
     {
         using namespace PrototypeLayout;
 
@@ -256,7 +264,17 @@ public:
             else
                 startCamera();
         };
-        calibrationButton.onClick = [this] { tracker.calibrate(); };
+        calibrationButton.onClick = [this]
+        {
+           #if JUCE_MAC
+            if (cameraBridge.active())
+            {
+                cameraBridge.calibrate();
+                return;
+            }
+           #endif
+            tracker.calibrate();
+        };
         modeBinding->sendInitialUpdate();
 
         auto zoomArea = zoomBounds.reduced(2);
@@ -290,7 +308,7 @@ public:
         else
         {
             stopTimer();
-            tracker.stop();
+            stopCamera();
             refreshCamera();
         }
     }
@@ -332,14 +350,39 @@ private:
         manualMode.setToggleState(!camera, juce::dontSendNotification);
         cameraMode.setToggleState(camera, juce::dontSendNotification);
         if (!camera)
-            tracker.stop();
+            stopCamera();
         refreshCamera();
+    }
+
+    void stopCamera()
+    {
+       #if JUCE_MAC
+        cameraBridge.stop();
+       #endif
+        tracker.stop();
     }
 
     void startCamera()
     {
         modeBinding->setValueAsCompleteGesture(1.0f);
+       #if JUCE_MAC
+        const auto app = juce::File::getSpecialLocation(juce::File::globalApplicationsDirectory)
+            .getChildFile("WAWA PANDA Camera.app");
+        if (cameraBridge.active())
+        {
+            app.startAsProcess();
+            return;
+        }
+       #endif
         tracker.start(processor.getMouthRange());
+       #if JUCE_MAC
+        if (tracker.read().status == CameraTracker::Status::hostPermissionMissing && app.isDirectory())
+        {
+            tracker.stop();
+            cameraBridge.start();
+            app.startAsProcess();
+        }
+       #endif
         refreshCamera();
     }
 
@@ -347,7 +390,11 @@ private:
     {
         using Phase = MouthCalibration::Phase;
         using Status = CameraTracker::Status;
+       #if JUCE_MAC
+        auto state = cameraBridge.active() ? cameraBridge.read() : tracker.read();
+       #else
         auto state = tracker.read();
+       #endif
         cameraStatusValue = state.status;
         const auto live = state.status == Status::tracking;
         const auto text = cameraText(state.status, cameraRequested);
@@ -425,9 +472,13 @@ private:
     {
         if (isShowing())
             updateAnimation();
-        else if (cameraSessionOpen(cameraStatusValue))
+        else if (cameraSessionOpen(cameraStatusValue)
+                #if JUCE_MAC
+                 || cameraBridge.active()
+                #endif
+        )
         {
-            tracker.stop();
+            stopCamera();
             refreshCamera();
         }
     }
@@ -436,6 +487,9 @@ private:
     PanelLookAndFeel look;
     PandaPortrait portraitView;
     CameraTracker tracker;
+   #if JUCE_MAC
+    CameraBridgeClient cameraBridge;
+   #endif
     CameraPreview cameraPreview;
     juce::Image background = juce::ImageCache::getFromMemory(WawaArt::Panel_png, WawaArt::Panel_pngSize);
     std::array<std::unique_ptr<DialControl>, dials.size()> controls;

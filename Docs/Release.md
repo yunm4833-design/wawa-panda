@@ -1,4 +1,4 @@
-# WAWA PANDA 0.7.0 安装与发布
+# WAWA PANDA 0.7.1 安装与发布
 
 ## 通过 GitHub Actions 构建
 
@@ -7,7 +7,7 @@
 | Artifact | 内容 |
 | --- | --- |
 | `WAWA-PANDA-Windows-x64` | x64 安装程序、完整 VST3 ZIP、SHA-256 清单 |
-| `WAWA-PANDA-macOS-Universal` | ad hoc 签名的 VST3 和 AUv2 测试 ZIP、未公证的测试 PKG、SHA-256 清单 |
+| `WAWA-PANDA-macOS-Universal` | ad hoc 签名的 VST3、AUv2、摄像头助手测试 ZIP、未公证的测试 PKG、SHA-256 清单 |
 | `WAWA-PANDA-macOS-Notarized` | Developer ID 签名并经 Apple 公证的 Universal PKG、SHA-256 清单 |
 
 普通构建无需签名证书。正式 macOS 产物由单独的 **Sign and notarize macOS** 工作流生成。应用发布前应确认选择的 JUCE 许可覆盖你的分发方式。安装包包含模型、推理运行库及字体的许可声明。 [JUCE 许可](https://juce.com/legal/juce-licence/)
@@ -20,7 +20,7 @@
 cmake -S . -B build/windows -G "Visual Studio 17 2022" -A x64
 cmake --build build/windows --config Release --target WawaPanda_VST3 --parallel 2
 ./Packaging/windows/build.ps1 -Bundle 'build/windows/WawaPanda_artefacts/Release/VST3/WAWA PANDA.vst3' -OutDir out
-Get-FileHash -Algorithm SHA256 'out/WAWA-PANDA-0.7.0-Windows-x64-Setup.exe'
+Get-FileHash -Algorithm SHA256 'out/WAWA-PANDA-0.7.1-Windows-x64-Setup.exe'
 ```
 
 如果 Inno Setup 装在自定义目录，追加 `-Iscc 'C:\路径\ISCC.exe'`。在 Windows 10 或 11 x64 上比较哈希与 `out/SHA256SUMS-Windows.txt`，关闭 DAW 后运行安装程序。安装需要管理员权限，VST3 进入 `%CommonProgramFiles%\VST3\WAWA PANDA.vst3`，可从 Windows「已安装的应用」卸载。也可使用 ZIP，把整个 `.vst3` 文件夹复制到该目录。
@@ -36,11 +36,11 @@ signtool verify /pa /v '<签名后的文件>'
 
 ## macOS Universal 安装包
 
-依赖 Xcode 及其命令行工具、CMake 3.24+。两个格式和各自内嵌的 ONNX Runtime 都包含 `arm64` 与 `x86_64`。PKG 安装到 `/Library/Audio/Plug-Ins/VST3/` 和 `/Library/Audio/Plug-Ins/Components/`。通过 ZIP 测试单个格式时，可把整个插件包放到当前用户对应的 `~/Library/Audio/Plug-Ins/` 子目录。卸载时关闭 DAW，移除相应位置的 `WAWA PANDA.vst3` 和 `WAWA PANDA.component`。避免让宿主同时扫描同格式的系统级和用户级副本。
+依赖 Xcode 及其命令行工具、CMake 3.24+。两个格式、摄像头助手和各自内嵌的 ONNX Runtime 都包含 `arm64` 与 `x86_64`。PKG 将插件装到 `/Library/Audio/Plug-Ins/`，将 `WAWA PANDA Camera.app` 装到 `/Applications/`。通过 ZIP 测试时，可把整个插件包放到当前用户对应的 `~/Library/Audio/Plug-Ins/` 子目录，并从 Camera ZIP 将助手应用放到 `/Applications/`。卸载时关闭 DAW，再移除相应位置的插件包和助手应用。避免让宿主同时扫描同格式的系统级和用户级副本。
 
 ```bash
 cmake -S . -B build/macos -G Xcode '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64'
-cmake --build build/macos --config Release --target WawaPanda_VST3 WawaPanda_AU --parallel 2
+cmake --build build/macos --config Release --target WawaPanda_VST3 WawaPanda_AU WawaPandaCamera --parallel 2
 bash Packaging/macos/package.sh build/macos/WawaPanda_artefacts/Release out
 (cd out && shasum -a 256 -c SHA256SUMS-macOS.txt)
 ```
@@ -72,7 +72,7 @@ export MACOS_APP_SIGN_IDENTITY='Developer ID Application: 你的名称 (TEAMID)'
 export MACOS_INSTALLER_SIGN_IDENTITY='Developer ID Installer: 你的名称 (TEAMID)'
 export MACOS_NOTARY_PROFILE='WawaPandaRelease'
 bash Packaging/macos/package.sh build/macos/WawaPanda_artefacts/Release out/signed --notarize
-pkg='out/signed/WAWA-PANDA-0.7.0-macOS-Universal.pkg'
+pkg='out/signed/WAWA-PANDA-0.7.1-macOS-Universal.pkg'
 pkgutil --check-signature "$pkg"
 xcrun stapler validate "$pkg"
 spctl --assess --type install --verbose=2 "$pkg"
@@ -88,4 +88,4 @@ plutil -extract NSCameraUsageDescription raw -o - "$host/Contents/Info.plist"
 codesign -d --entitlements :- "$host"
 ```
 
-摄像头模式需要 macOS 13.4+。若 DAW 缺少权限或禁止加载第三方运行库，插件会显示状态并保留手动控制。签名和公证通过后，用真机逐项确认。 [DAW 验收清单](DAW-Tests.md)
+摄像头模式需要 macOS 13.4+。Logic 的 AU 宿主缺少权限时，插件会自动打开装在 `/Applications/` 的 **WAWA PANDA Camera**。在 Logic 中点「摄像头」，再在助手窗口点「启用摄像头」，首次按系统提示允许 **WAWA PANDA Camera**。预览停留在助手窗口，嘴形数值和校准结果经本机回环传回插件。退出助手、切回手动或收起插件窗口时，滤波器平滑回到备用位置。签名和公证通过后，用真机逐项确认。 [DAW 验收清单](DAW-Tests.md)

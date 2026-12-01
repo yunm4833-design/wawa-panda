@@ -1,6 +1,6 @@
 # WAWA PANDA
 
-JUCE + CMake 哇音插件。单声道或立体声，支持 32 位和 64 位浮点处理。版本 0.7.0 让中央红色踏板在摄像头模式下实时显示扫频位置。摄像头经本地识别控制扫频，数据失效时平滑回到手动位置。
+JUCE + CMake 哇音插件。单声道或立体声，支持 32 位和 64 位浮点处理。中央红色踏板在摄像头模式下实时显示扫频位置。摄像头经本地识别控制扫频，数据失效时平滑回到手动位置。0.7.1 为无法直接访问摄像头的 macOS 宿主提供独立摄像头助手。
 
 ## 原生界面
 
@@ -54,7 +54,9 @@ wawa-panda-plugin/
 │   ├── DMSansBold.ttf
 │   └── Licenses/                 # 字体和 MediaPipe 模型许可
 └── Source/
+    ├── CameraBridge.h / .cpp       # 回环通信、摄像头结果接收与时效检查
     ├── CameraFeed*.h / .cpp / .mm # Win 摄像头、macOS AVFoundation 实时采集
+    ├── CameraHelper.cpp           # macOS 摄像头助手应用
     ├── CameraControl.h            # 原子发布 0–1 嘴形数值和采集时间
     ├── CameraPermission.*         # 系统权限、Info.plist 和沙盒预检
     ├── CameraTracker.h / .cpp      # 摄像头会话、识别线程、实时预览状态
@@ -92,7 +94,7 @@ cmake --build build/windows --config Release --target WawaPanda_VST3 --parallel 
 ```bash
 xcode-select -p
 cmake -S . -B build/macos -G Xcode '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64'
-cmake --build build/macos --config Release --target WawaPanda_VST3 WawaPanda_AU --parallel 2
+cmake --build build/macos --config Release --target WawaPanda_VST3 WawaPanda_AU WawaPandaCamera --parallel 2
 ```
 
 默认插件部署目标为 macOS 11.0。随包的 ONNX Runtime 要求 macOS 13.4 或更新版本才能启用摄像头。验证两个包都包含 `arm64`、`x86_64`：
@@ -127,7 +129,7 @@ auval -v aufx Wapd Wawa
 4. 把 **Manual Position** 预设为中间位置，再张嘴将摄像头扫频移开。将 **Attack** 与 **Release** 设为 0 ms，遮住摄像头或离开画面，确认熊猫合眼、界面提示手动模式、音色平滑返回手动位置。再次入镜应自动接回。也可在识别时发送 CC 4，再遮挡摄像头，确认它成为备用值。
 5. 断开摄像头、切到「手动」或关闭编辑器，确认音频继续并回到备用值。设备断开后重新接好，再点圆窗或「摄像头」启动。运行时只保留最新帧及嘴部预览，摄像头画面在本地处理，不保存、不上传。工程只保存校准数字，运行时无需联网。
 
-Windows 使用 JUCE 的原生摄像头接口。无法开启时检查 Windows 隐私设置中的摄像头和桌面应用权限，并确认设备未被其他应用占用。macOS 使用 AVFoundation 的视频帧序列。需要摄像头权限的是宿主进程，包含 Logic 的 AU 托管进程。缺少 `NSCameraUsageDescription`，或宿主沙盒缺少摄像头 entitlement 时，界面会提示权限不足并继续手动。安装时复制整个插件包，包含 ONNX Runtime。
+Windows 使用 JUCE 的原生摄像头接口。无法开启时检查 Windows 隐私设置中的摄像头和桌面应用权限，并确认设备未被其他应用占用。macOS 使用 AVFoundation。Logic 等 AU 宿主缺少摄像头权限时，插件会自动打开已安装的 **WAWA PANDA Camera**。在助手中点「启用摄像头」并授权。嘴部预览在助手中显示，红色推子和频率在插件中继续联动。关闭助手、切回手动或关掉最后一个绑定的插件窗口后，插件用备用位置，助手停止采集。 [Logic 安装和授权步骤](Docs/Release.md#nscamerausagedescription-与-daw-权限)
 
 识别使用 MediaPipe 人脸检测和 468 关键点 ONNX 模型，按唇间距／嘴宽计算张口度。用嘴宽相对眼间距估算圆唇度。两项经短低通后，合成为 `wahAmount = openness × (0.75 + 0.25 × roundness)`，范围为 0–1。采集线程只交出最新的一帧，CPU 推理、预览与校准不在音频回调上运行。模型出处和重建方法在 [Assets/Models/README.md](Assets/Models/README.md)。
 
@@ -166,7 +168,7 @@ Windows 使用 JUCE 的原生摄像头接口。无法开启时检查 Windows 隐
 
 - CMake 第一次配置需要联网，从 GitHub 下载 JUCE 并从 NuGet 下载 ONNX Runtime，同时会用本机编译器构建 `juceaide`。两份下载都校验 SHA-256。如使用已验证的同一份 JUCE 源码，可通过 `-DFETCHCONTENT_SOURCE_DIR_JUCE=/绝对路径/JUCE` 指向其目录。
 - 改生成器、CPU 架构、SDK 或部署目标时，新建构建目录。Windows 的 `-A x64` 对应 x64 宿主。macOS 通用包用 `lipo` 检查两种架构。
-- 扫描时复制整个包并确认宿主扫描的是新版本 0.7.0。Logic 里用插件管理器复查 AU，Ableton 里确认 VST3 扫描已启用。
+- 扫描时复制整个包并确认宿主扫描的是新版本 0.7.1。Logic 里用插件管理器复查 AU，Ableton 里确认 VST3 扫描已启用。
 - AUv2 当前用常规 Audio FX 类型 `aufx`。Logic 对直接 MIDI CC 路由有限制，使用宿主自动化映射 Manual Position 可在常规插槽控制它。接收 CC 4 的前提是宿主把 MIDI 发送到该插件；Logic 直连方式需要原生测试。
 - `Wawa`、`Wapd`、`com.wawapanda.audio.wah` 是本工程使用的插件标识。开始分发后应保持稳定，以便宿主工程能定位原插件。
 - macOS 测试构建用 ad hoc 签名，正式安装包需要 Apple Developer ID 签名与公证。启用了库验证的宿主可能限制插件加载运行库。 [macOS 签名与摄像头权限](Docs/Release.md#macos-universal-安装包)
