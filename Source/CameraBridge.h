@@ -3,16 +3,14 @@
 #include "CameraControl.h"
 #include "CameraTracker.h"
 
-#include <juce_events/juce_events.h>
-
-#include <vector>
+#include <array>
 
 // 插件只连接回环地址，服务仅在摄像头助手中监听。同一助手可服务多个插件窗口。
-class CameraBridgeClient final : private juce::InterprocessConnection
+class CameraBridgeClient final
 {
 public:
     explicit CameraBridgeClient(CameraControl&);
-    ~CameraBridgeClient() override;
+    ~CameraBridgeClient();
 
     void start();
     void stop();
@@ -21,12 +19,14 @@ public:
     void calibrate() noexcept { calibrationRequested = true; }
 
 private:
-    void connectionMade() override;
-    void connectionLost() override;
-    void messageReceived(const juce::MemoryBlock&) override;
+    void disconnect();
+    bool readReply();
 
     CameraControl& control;
     CameraTracker::Snapshot snapshot;
+    std::unique_ptr<juce::StreamingSocket> socket;
+    std::array<char, 30> reply {};
+    int replyBytes = 0;
     CameraControl::Clock::time_point started {}, nextAttempt {}, lastRequest {};
     bool requested = false;
     bool waitingForReply = false;
@@ -34,23 +34,23 @@ private:
     bool calibrationRequested = false;
 };
 
-class CameraBridgeServer final : private juce::InterprocessConnectionServer
+class CameraBridgeServer final : private juce::Thread
 {
 public:
     CameraBridgeServer();
     ~CameraBridgeServer() override;
 
     bool listen();
-    bool hasRecentClient();
+    bool hasRecentClient() const noexcept;
     bool takeCalibrationRequest() noexcept { return calibrationRequested.exchange(false); }
     void publish(const CameraTracker::Snapshot&, const CameraControl&);
 
 private:
-    class Peer;
-    juce::InterprocessConnection* createConnectionObject() override;
+    void run() override;
 
-    juce::CriticalSection outputLock, peersLock;
-    juce::MemoryBlock output;
+    juce::StreamingSocket listener;
+    juce::CriticalSection outputLock;
+    std::array<char, 30> output {};
+    std::atomic<CameraControl::Clock::time_point> lastPoll { CameraControl::Clock::time_point{} };
     std::atomic<bool> calibrationRequested { false };
-    std::vector<std::unique_ptr<Peer>> peers;
 };

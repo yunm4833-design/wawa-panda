@@ -1,5 +1,7 @@
 #include "CameraBridge.h"
 
+#include <vector>
+
 namespace
 {
 using namespace std::chrono_literals;
@@ -9,17 +11,34 @@ using Phase = MouthCalibration::Phase;
 
 constexpr auto bridgeAddress = "127.0.0.1";
 constexpr int bridgePort = 47683;
-constexpr juce::uint32 protocolMagic = 0x57504301;
-constexpr std::size_t packetSize = 26;
+constexpr int protocolMagic = 0x57504301;
 constexpr char pollRequest = 1;
 constexpr char calibrateRequest = 2;
-}
 
-CameraBridgeClient::CameraBridgeClient(CameraControl& destination)
-    : InterprocessConnection(true, protocolMagic), control(destination)
+// 固定长度的报文只读入预分配缓冲区，不依据报文内容分配内存。
+template <std::size_t N>
+int readAvailable(juce::StreamingSocket& socket, std::array<char, N>& data, int& bytes)
 {
+    const auto ready = socket.waitUntilReady(true, 0);
+    if (ready <= 0)
+        return ready;
+    const auto n = socket.read(data.data() + bytes, static_cast<int>(N) - bytes, false);
+    if (n <= 0)
+        return -1;
+    bytes += n;
+    return bytes == static_cast<int>(N) ? 1 : 0;
 }
 
+struct Peer
+{
+    std::unique_ptr<juce::StreamingSocket> socket;
+    Clock::time_point lastActivity;
+    std::array<char, 5> request {};
+    int requestBytes = 0;
+};
+}
+
+CameraBridgeClient::CameraBridgeClient(CameraControl& destination) : control(destination) {}
 CameraBridgeClient::~CameraBridgeClient() { stop(); }
 
 void CameraBridgeClient::start()
@@ -33,18 +52,17 @@ void CameraBridgeClient::start()
 
 void CameraBridgeClient::stop()
 {
-    disconnect(-1, Notify::no);
     if (requested)
-        connectionLost();
+        disconnect();
     requested = calibrationRequested = false;
 }
 
-void CameraBridgeClient::connectionMade() {}
-
-void CameraBridgeClient::connectionLost()
+void CameraBridgeClient::disconnect()
 {
+    socket.reset();
     control.clear();
     snapshot = {};
+    replyBytes = 0;
     waitingForReply = receivedReply = false;
 }
 
@@ -54,20 +72,27 @@ CameraTracker::Snapshot CameraBridgeClient::read()
         return {};
 
     const auto now = Clock::now();
-    if (!isConnected() && now >= nextAttempt)
+    if (!socket && now >= nextAttempt)
     {
         nextAttempt = now + 250ms;
-        lastRequest = {};
-        connectToSocket(bridgeAddress, bridgePort, 5);
+        auto next = std::make_unique<juce::StreamingSocket>();
+        if (next->connect(bridgeAddress, bridgePort, 5))
+        {
+            lastRequest = {};
+            socket = std::move(next);
+        }
     }
 
-    if (waitingForReply && now - lastRequest > 500ms)
+    if (socket && waitingForReply && !readReply())
         disconnect();
-    if (isConnected() && !waitingForReply && now - lastRequest >= 16ms)
+    if (socket && !waitingForReply && now - lastRequest >= 16ms)
     {
-        const auto command = calibrationRequested ? calibrateRequest : pollRequest;
+        std::array<char, 5> request {};
+        juce::MemoryOutputStream message(request.data(), request.size());
+        message.writeInt(protocolMagic);
+        message.writeByte(calibrationRequested ? calibrateRequest : pollRequest);
         calibrationRequested = false;
-        waitingForReply = sendMessage(juce::MemoryBlock(&command, 1));
+        waitingForReply = socket->write(request.data(), static_cast<int>(request.size())) == static_cast<int>(request.size());
         lastRequest = now;
         if (!waitingForReply)
             disconnect();
@@ -81,84 +106,69 @@ CameraTracker::Snapshot CameraBridgeClient::read()
     return result;
 }
 
-void CameraBridgeClient::messageReceived(const juce::MemoryBlock& data)
+bool CameraBridgeClient::readReply()
 {
-    if (!requested || data.getSize() != packetSize)
-        return;
+    const auto available = readAvailable(*socket, reply, replyBytes);
+    if (available < 0)
+        return false;
+    if (available == 0)
+        return Clock::now() - lastRequest < 500ms;
 
-    juce::MemoryInputStream message(data, false);
+    juce::MemoryInputStream message(reply.data(), reply.size(), false);
+    const auto magic = message.readInt();
     const auto status = static_cast<unsigned char>(message.readByte());
     const auto phase = static_cast<unsigned char>(message.readByte());
-    if (status > static_cast<unsigned char>(Status::modelError)
+    if (magic != protocolMagic || status > static_cast<unsigned char>(Status::modelError)
         || phase > static_cast<unsigned char>(Phase::faceLost))
-        return;
+        return false;
 
     CameraTracker::Snapshot received;
-    received.status = status == 0 ? Status::bridgeAwaiting : static_cast<Status>(status);
+    received.status = static_cast<Status>(status);
+    if (received.status == Status::inactive)
+        received.status = Status::bridgeAwaiting;
     received.calibration = static_cast<Phase>(phase);
     received.range = { message.readFloat(), message.readFloat() };
     received.openness = message.readFloat();
     received.roundness = message.readFloat();
     if (!received.range.isValid() || !std::isfinite(received.openness) || !std::isfinite(received.roundness))
-        return;
+        return false;
 
     const auto frame = static_cast<std::uint64_t>(message.readInt64());
     control.receiveFrame(received.status == Status::tracking ? frame : 0);
     snapshot = received;
+    replyBytes = 0;
     waitingForReply = false;
     receivedReply = true;
+    return true;
 }
 
-class CameraBridgeServer::Peer final : public juce::InterprocessConnection
+CameraBridgeServer::CameraBridgeServer() : Thread("WAWA PANDA camera connection")
 {
-public:
-    explicit Peer(CameraBridgeServer& owner) : InterprocessConnection(false, protocolMagic), server(owner) {}
-    ~Peer() override { disconnect(-1, Notify::no); }
+    publish({}, CameraControl{});
+}
 
-    void connectionMade() override {}
-    void connectionLost() override { retired.store(true); }
-    void messageReceived(const juce::MemoryBlock& request) override
-    {
-        if (request.getSize() != 1)
-            return;
-        const auto command = *static_cast<const char*>(request.getData());
-        if (command != pollRequest && command != calibrateRequest)
-            return;
-        lastPoll.store(Clock::now());
-        if (command == calibrateRequest)
-            server.calibrationRequested.store(true);
-
-        juce::MemoryBlock response;
-        {
-            const juce::ScopedLock lock(server.outputLock);
-            response = server.output;
-        }
-        sendMessage(response);
-    }
-
-    bool recentlyActive() const noexcept { return Clock::now() - lastPoll.load() < 1s; }
-    std::atomic<bool> retired { false };
-
-private:
-    CameraBridgeServer& server;
-    std::atomic<Clock::time_point> lastPoll { Clock::time_point{} };
-};
-
-CameraBridgeServer::CameraBridgeServer() { publish({}, CameraControl{}); }
-CameraBridgeServer::~CameraBridgeServer() { stop(); }
-
-bool CameraBridgeServer::listen() { return beginWaitingForSocket(bridgePort, bridgeAddress); }
-
-bool CameraBridgeServer::hasRecentClient()
+CameraBridgeServer::~CameraBridgeServer()
 {
-    const juce::ScopedLock lock(peersLock);
-    peers.erase(std::remove_if(peers.begin(), peers.end(), [](const auto& peer) { return peer->retired.load(); }), peers.end());
-    return std::any_of(peers.begin(), peers.end(), [](const auto& peer) { return peer->recentlyActive(); });
+    signalThreadShouldExit();
+    notify();
+    stopThread(-1);
+}
+
+bool CameraBridgeServer::listen()
+{
+    return listener.createListener(bridgePort, bridgeAddress) && startThread();
+}
+
+bool CameraBridgeServer::hasRecentClient() const noexcept
+{
+    return Clock::now() - lastPoll.load() < 1s;
 }
 
 void CameraBridgeServer::publish(const CameraTracker::Snapshot& snapshot, const CameraControl& control)
 {
-    juce::MemoryOutputStream message(static_cast<std::size_t>(packetSize));
+    const juce::ScopedLock lock(outputLock);
+    juce::MemoryOutputStream message(output.data(), output.size());
+    message.writeInt(protocolMagic);
     message.writeByte(static_cast<char>(snapshot.status));
     message.writeByte(static_cast<char>(snapshot.calibration));
     message.writeFloat(snapshot.range.closed);
@@ -166,15 +176,46 @@ void CameraBridgeServer::publish(const CameraTracker::Snapshot& snapshot, const 
     message.writeFloat(snapshot.openness);
     message.writeFloat(snapshot.roundness);
     message.writeInt64(static_cast<juce::int64>(control.readFreshFrame()));
-    const juce::ScopedLock lock(outputLock);
-    output = message.getMemoryBlock();
 }
 
-juce::InterprocessConnection* CameraBridgeServer::createConnectionObject()
+void CameraBridgeServer::run()
 {
-    const juce::ScopedLock lock(peersLock);
-    if (peers.size() >= 16)
-        return nullptr;
-    peers.push_back(std::make_unique<Peer>(*this));
-    return peers.back().get();
+    std::vector<Peer> peers;
+    while (!threadShouldExit())
+    {
+        const auto now = Clock::now();
+        if (listener.waitUntilReady(true, 0) > 0)
+        {
+            std::unique_ptr<juce::StreamingSocket> incoming(listener.waitForNextConnection());
+            if (incoming != nullptr && peers.size() < 16)
+                peers.push_back({ std::move(incoming), now });
+        }
+
+        peers.erase(std::remove_if(peers.begin(), peers.end(), [&](Peer& peer)
+        {
+            const auto available = readAvailable(*peer.socket, peer.request, peer.requestBytes);
+            if (available <= 0)
+                return available < 0 || now - peer.lastActivity > 2s;
+
+            juce::MemoryInputStream request(peer.request.data(), peer.request.size(), false);
+            const auto magic = request.readInt();
+            const auto command = request.readByte();
+            if (magic != protocolMagic || (command != pollRequest && command != calibrateRequest))
+                return true;
+
+            peer.requestBytes = 0;
+            peer.lastActivity = now;
+            lastPoll.store(now);
+            if (command == calibrateRequest)
+                calibrationRequested.store(true);
+            decltype(output) response;
+            {
+                const juce::ScopedLock lock(outputLock);
+                response = output;
+            }
+            return peer.socket->waitUntilReady(false, 0) <= 0
+                || peer.socket->write(response.data(), static_cast<int>(response.size())) != static_cast<int>(response.size());
+        }), peers.end());
+        wait(peers.empty() ? 10 : 4);
+    }
 }
