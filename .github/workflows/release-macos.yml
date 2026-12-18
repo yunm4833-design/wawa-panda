@@ -17,10 +17,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build Universal VST3 and AU
+      - name: Build Universal VST3, AU and Camera app
         run: |
           cmake -S . -B build/macos -G Xcode '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64'
-          cmake --build build/macos --config Release --target WawaPanda_VST3 WawaPanda_AU --parallel 2
+          cmake --build build/macos --config Release --target WawaPanda_VST3 WawaPanda_AU WawaPandaCamera --parallel 2
 
       - name: Sign installer and submit it to Apple
         shell: bash

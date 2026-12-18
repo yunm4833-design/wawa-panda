@@ -6,7 +6,7 @@ if(CMAKE_HOST_APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 endif()
 
-project(WawaPanda VERSION 0.7.0 LANGUAGES C CXX)
+project(WawaPanda VERSION 0.7.1 LANGUAGES C CXX)
 
 include(FetchContent)
 
@@ -20,6 +20,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(JUCE)
 
 set(wawa_formats VST3)
+set(wawa_camera_permission "WAWA PANDA uses your camera to control the wah effect with mouth movements. Video is processed locally and is never saved or uploaded.")
 if(APPLE)
     list(APPEND wawa_formats AU)
 endif()
@@ -38,7 +39,7 @@ juce_add_plugin(WawaPanda
     VST3_CATEGORIES Fx Filter
     AU_MAIN_TYPE kAudioUnitType_Effect
     CAMERA_PERMISSION_ENABLED TRUE
-    CAMERA_PERMISSION_TEXT "WAWA PANDA uses your camera to control the wah effect with mouth movements. Video is processed locally and is never saved or uploaded."
+    CAMERA_PERMISSION_TEXT "${wawa_camera_permission}"
     COPY_PLUGIN_AFTER_BUILD FALSE
 )
 
@@ -66,6 +67,8 @@ juce_add_binary_data(WawaPandaArt NAMESPACE WawaArt SOURCES
 )
 
 target_sources(WawaPanda PRIVATE
+    Source/CameraBridge.cpp
+    Source/CameraBridge.h
     Source/CameraControl.h
     Source/CameraFeed.h
     Source/CameraPermission.h

@@ -14,7 +14,8 @@ public:
     enum class Status
     {
         inactive, requesting, starting, searching, tracking,
-        denied, hostPermissionMissing, unsupported, unavailable, disconnected, modelError
+        denied, hostPermissionMissing, unsupported, unavailable, disconnected, modelError,
+        bridgeAwaiting, bridgeUnavailable
     };
 
     struct Snapshot

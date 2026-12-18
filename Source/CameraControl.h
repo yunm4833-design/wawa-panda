@@ -26,16 +26,34 @@ public:
 
     void clear() noexcept { latestFrame.store(0, std::memory_order_relaxed); }
 
-    std::optional<float> latest() const noexcept
+    // 跨进程沿用采集时间，重复转发旧帧不会延长有效期。
+    std::uint64_t readFreshFrame() const noexcept
     {
         const auto frame = latestFrame.load(std::memory_order_relaxed);
-        // 即使识别停滞或界面线程暂停，过期画面也不能继续控制滤波器。
-        if (frame == 0 || milliseconds(Clock::now()) + 1 - (frame >> 16) >= 150)
+        return isFresh(frame) ? frame : 0;
+    }
+
+    void receiveFrame(std::uint64_t frame) noexcept
+    {
+        latestFrame.store(isFresh(frame) ? frame : 0, std::memory_order_relaxed);
+    }
+
+    std::optional<float> latest() const noexcept
+    {
+        const auto frame = readFreshFrame();
+        if (frame == 0)
             return std::nullopt;
         return static_cast<float>(frame & 0xffff) / 65535.0f;
     }
 
 private:
+    static bool isFresh(std::uint64_t frame) noexcept
+    {
+        // 即使识别或通信停滞，过期画面也不能继续控制滤波器。
+        const auto timestamp = frame >> 16;
+        return timestamp != 0 && milliseconds(Clock::now()) + 1 - timestamp < 150;
+    }
+
     static std::uint64_t milliseconds(Clock::time_point time) noexcept
     {
         return static_cast<std::uint64_t>(
