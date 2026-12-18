@@ -13,16 +13,36 @@ target_include_directories(WawaPanda SYSTEM PRIVATE "${wawa_ort_SOURCE_DIR}/buil
 
 if(APPLE)
     enable_language(OBJCXX)
-    set_target_properties(WawaPanda PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED TRUE)
-    target_sources(WawaPanda PRIVATE Source/CameraPermission_mac.mm Source/CameraFeed_mac.mm)
     set_source_files_properties(Source/CameraPermission_mac.mm Source/CameraFeed_mac.mm
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     find_library(wawa_security Security REQUIRED)
     find_library(wawa_avfoundation AVFoundation REQUIRED)
     find_library(wawa_coremedia CoreMedia REQUIRED)
     find_library(wawa_corevideo CoreVideo REQUIRED)
-    target_link_libraries(WawaPanda PRIVATE
-        "${wawa_security}" "${wawa_avfoundation}" "${wawa_coremedia}" "${wawa_corevideo}")
+    function(wawa_add_mac_capture target)
+        set_target_properties(${target} PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED TRUE)
+        target_sources(${target} PRIVATE Source/CameraPermission_mac.mm Source/CameraFeed_mac.mm)
+        target_link_libraries(${target} PRIVATE
+            "${wawa_security}" "${wawa_avfoundation}" "${wawa_coremedia}" "${wawa_corevideo}")
+    endfunction()
+    wawa_add_mac_capture(WawaPanda)
+
+    juce_add_gui_app(WawaPandaCamera
+        PRODUCT_NAME "WAWA PANDA Camera"
+        COMPANY_NAME "WAWA PANDA"
+        BUNDLE_ID "com.wawapanda.audio.wah.camera"
+        CAMERA_PERMISSION_ENABLED TRUE
+        CAMERA_PERMISSION_TEXT "${wawa_camera_permission}"
+    )
+    target_compile_features(WawaPandaCamera PRIVATE cxx_std_17)
+    target_compile_definitions(WawaPandaCamera PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
+        WAWA_CAMERA_APP_VERSION="${PROJECT_VERSION}")
+    target_include_directories(WawaPandaCamera SYSTEM PRIVATE "${wawa_ort_SOURCE_DIR}/build/native/include")
+    target_sources(WawaPandaCamera PRIVATE Source/CameraHelper.cpp Source/CameraBridge.cpp
+        Source/CameraTracker.cpp Source/FaceLandmarker.cpp Source/MouthCalibration.cpp)
+    target_link_libraries(WawaPandaCamera PRIVATE WawaPandaArt juce::juce_gui_basics juce::juce_data_structures
+        juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    wawa_add_mac_capture(WawaPandaCamera)
 
     set(wawa_mac_runtime "${CMAKE_CURRENT_BINARY_DIR}/camera-runtime/libonnxruntime.dylib")
     set(wawa_arm_runtime "${wawa_ort_SOURCE_DIR}/runtimes/osx-arm64/native/libonnxruntime.dylib")
@@ -90,4 +110,5 @@ endfunction()
 wawa_stage_camera_runtime(WawaPanda_VST3)
 if(APPLE)
     wawa_stage_camera_runtime(WawaPanda_AU)
+    wawa_stage_camera_runtime(WawaPandaCamera)
 endif()

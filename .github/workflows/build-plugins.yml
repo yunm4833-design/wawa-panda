@@ -89,7 +89,7 @@ jobs:
         run: cmake -S . -B build/macos -G Xcode '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64'
 
       - name: Build Release
-        run: cmake --build build/macos --config Release --target WawaPanda_VST3 WawaPanda_AU --parallel 2
+        run: cmake --build build/macos --config Release --target WawaPanda_VST3 WawaPanda_AU WawaPandaCamera --parallel 2
 
       - name: Verify architecture, sign test bundles and package
         shell: bash
@@ -98,6 +98,7 @@ jobs:
           pkgutil --payload-files out/*-Test.pkg > "$RUNNER_TEMP/wawa-payload-files.txt"
           grep -F 'Library/Audio/Plug-Ins/VST3/WAWA PANDA.vst3/Contents/Frameworks/libonnxruntime.dylib' "$RUNNER_TEMP/wawa-payload-files.txt"
           grep -F 'Library/Audio/Plug-Ins/Components/WAWA PANDA.component/Contents/Frameworks/libonnxruntime.dylib' "$RUNNER_TEMP/wawa-payload-files.txt"
+          grep -F 'Applications/WAWA PANDA Camera.app/Contents/Frameworks/libonnxruntime.dylib' "$RUNNER_TEMP/wawa-payload-files.txt"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
