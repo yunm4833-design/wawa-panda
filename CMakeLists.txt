@@ -108,3 +108,14 @@ target_link_libraries(WawaPanda PRIVATE
 )
 
 include(cmake/WawaCameraRuntime.cmake)
+
+option(WAWA_BUILD_TOOLS "Build the headless preview renderer" OFF)
+if(WAWA_BUILD_TOOLS)
+    # 复用插件共享代码目标，编译定义与模块随之继承。
+    juce_add_console_app(WawaPandaShots PRODUCT_NAME "WawaPandaShots")
+    target_sources(WawaPandaShots PRIVATE tools/shots.cpp)
+    target_compile_features(WawaPandaShots PRIVATE cxx_std_17)
+    target_compile_definitions(WawaPandaShots PRIVATE $<TARGET_PROPERTY:WawaPanda,COMPILE_DEFINITIONS>)
+    target_include_directories(WawaPandaShots PRIVATE $<TARGET_PROPERTY:WawaPanda,INCLUDE_DIRECTORIES>)
+    target_link_libraries(WawaPandaShots PRIVATE WawaPanda)
+endif()

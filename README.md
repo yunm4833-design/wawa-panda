@@ -1,5 +1,7 @@
 # WAWA PANDA
 
+![WAWA PANDA 插件界面](Docs/Images/preview.png)
+
 JUCE + CMake 哇音插件。单声道或立体声，支持 32 位和 64 位浮点处理。中央红色踏板在摄像头模式下实时显示扫频位置。摄像头经本地识别控制扫频，数据失效时平滑回到手动位置。0.7.1 为无法直接访问摄像头的 macOS 宿主提供独立摄像头助手。
 
 ## 原生界面
@@ -34,6 +36,16 @@ JUCE + CMake 哇音插件。单声道或立体声，支持 32 位和 64 位浮�
 | Release · 释放 | 120 ms | 0–500 ms |
 | Mode · 控制模式 | Manual | Manual / Camera |
 | Manual Position · 手动位置 | 50% | 0–100% |
+
+## 预览图
+
+`Docs/Images/preview.png` 由真实编辑器离屏渲染，不需要 GitHub Actions。Linux 上需要 Xvfb：
+
+```bash
+cmake -S . -B build/tools -DCMAKE_BUILD_TYPE=Release -DWAWA_BUILD_TOOLS=ON
+cmake --build build/tools --target WawaPandaShots
+xvfb-run -a build/tools/WawaPandaShots_artefacts/Release/WawaPandaShots Docs/Images/preview.png 2
+```
 
 ## 目录
 
